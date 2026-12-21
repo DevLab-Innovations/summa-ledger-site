@@ -30,7 +30,7 @@
 
 <div class="legal">
   <h1>Privacy Policy</h1>
-  <div class="updated">Last Updated: December 16, 2026</div>
+  <div class="updated">Last Updated: December 21, 2026</div>
 
   <div class="summary-box">
     <p><strong>The short version:</strong> All your financial data stays on your device by default. We collect nothing. No analytics, no tracking, no third-party SDKs. Optional iCloud sync and accountant sharing are opt-in and encrypted.</p>
@@ -73,7 +73,7 @@
   <p>This protects: the SQLite database, receipt images, mileage history, income records, bill records, account balances, voice memos, speech transcripts, pay schedule data, and all attached documents.</p>
 
   <h3>Subscription Status (iOS Keychain)</h3>
-  <p>Your Pro subscription status (tier and expiration date) is cached in the iOS Keychain — a secure, encrypted storage managed by iOS, inaccessible to other apps. Summa Ledger stores only the resulting tier status; your payment card details are handled entirely by Apple and never reach the app.</p>
+  <p>Your Premium subscription status (tier and expiration date) is cached in the iOS Keychain — a secure, encrypted storage managed by iOS, inaccessible to other apps. Summa Ledger stores only the resulting tier status; your payment card details are handled entirely by Apple and never reach the app.</p>
 
   <hr>
 
@@ -83,13 +83,13 @@
   <ul>
     <li><strong>SQLite Database:</strong> Encrypted expense, mileage, account, income, bill, pay schedule, and transcript data</li>
     <li><strong>File System:</strong> Encrypted receipt images, voice memo recordings (.m4a), and attached documents</li>
-    <li><strong>iOS Keychain:</strong> Pro subscription tier and expiration date (encrypted by iOS)</li>
+    <li><strong>iOS Keychain:</strong> Premium subscription tier and expiration date (encrypted by iOS)</li>
     <li><strong>AsyncStorage:</strong> On-device AI correction feedback — stored locally only, never synced</li>
-    <li><strong>App Cache Directory:</strong> Core ML model files — deletable by clearing app cache</li>
+    <li><strong>App Documents Directory:</strong> The optional on-device language model, if you download it — deletable in Settings → Intelligence</li>
   </ul>
 
   <h3>iCloud Sync (Optional)</h3>
-  <p>Summa Ledger supports optional iCloud sync, available to all users at no cost. When enabled in Settings → iCloud Sync, your data is synced via Apple's CloudKit infrastructure. Data is encrypted in transit and at rest by Apple. Sync is opt-in and can be disabled at any time.</p>
+  <p>Summa Ledger supports optional iCloud sync, available to all users at no cost. When enabled in Settings → iCloud Sync, your data is synced via Apple's CloudKit infrastructure to your own private iCloud database. This includes your records and your receipt photos, so receipts appear on your other devices. Data is encrypted in transit and at rest by Apple. We cannot access your iCloud data. Sync is opt-in and can be disabled at any time.</p>
 
   <h3>Accountant Sharing (Optional)</h3>
   <p>When you use the Share feature to send a report to your accountant:</p>
@@ -105,7 +105,7 @@
 
   <h2>Permissions</h2>
   <h3>Camera &amp; Photo Library (Optional)</h3>
-  <p>Used to capture or select receipt photos. Photos are stored locally and encrypted. Never uploaded to external servers.</p>
+  <p>Used to capture or select receipt photos. Photos are stored locally and encrypted, and are never uploaded to our servers. Nothing is saved to your photo library; the app keeps its own copy. If you turn on iCloud Sync, receipt photos are also stored in your own iCloud account.</p>
 
   <h3>Microphone (Optional)</h3>
   <p>Used to record voice memos attached to expenses. Recordings are saved as encrypted .m4a files locally, capped at 2 minutes, and never transmitted.</p>
@@ -119,13 +119,19 @@
   <hr>
 
   <h2>On-Device AI Features</h2>
-  <p>Summa Ledger uses on-device Core ML models for receipt field extraction, voice commands, and natural language queries. <strong>No receipt images, voice audio, query text, or expense data is transmitted to any server for ML processing.</strong> All inference runs entirely on your device. These features are optional and can be disabled in Settings → Intelligence.</p>
+  <p>Summa Ledger's AI features (receipt reading, voice entry, and natural language questions about your spending) run entirely on your iPhone. <strong>No receipt images, voice audio, query text, or expense data is transmitted to any server for AI processing</strong>, ours or anyone else's.</p>
+  <ul>
+    <li><strong>Apple Intelligence:</strong> On iPhones that support it, the app uses Apple's on-device Foundation Models. Requests are processed on your device and are not sent to Apple's Private Cloud Compute.</li>
+    <li><strong>Optional on-device model:</strong> On other iPhones you can download an on-device language model (about 1 GB). The download request contains no personal or financial data, and the model runs offline once it is on your device.</li>
+    <li><strong>Built-in processing:</strong> Without either, the app uses built-in text matching. Nothing is lost except the AI suggestions.</li>
+  </ul>
+  <p>AI suggestions are always shown for you to confirm before anything is saved. These features are optional and can be turned off in Settings → Intelligence.</p>
 
   <hr>
 
   <h2>Third-Party Services</h2>
   <h3>Apple StoreKit 2</h3>
-  <p>Subscriptions are processed entirely by Apple. Summa Ledger never receives or stores your payment card details. We receive only the resulting tier status (free or Pro).</p>
+  <p>Subscriptions are processed entirely by Apple. Summa Ledger never receives or stores your payment card details. We receive only the resulting tier status (Free or Premium).</p>
   <h3>FinanceKit (Optional)</h3>
   <p>When you enable FinanceKit integration, data is requested directly from Apple's FinanceKit API. Imported transactions are stored locally and encrypted.</p>
   <h3>TestFlight Beta</h3>
