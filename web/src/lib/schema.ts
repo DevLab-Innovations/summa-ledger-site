@@ -1,16 +1,27 @@
 /**
  * Drizzle ORM schema for Summa Ledger web server.
  *
- * Wave 11D scope: share_links table only.
+ * Wave 11D scope: share_links and share_receipts.
  * Stubs for user_snapshots and share_access_log are included as comments so
  * that Wave 11A/11B implementation can add them without reworking migrations.
  *
  * IMPORTANT: This schema stores only encrypted blobs. The server is
  * zero-knowledge with respect to expense content — it cannot read the data
- * stored in the `snapshot` column.
+ * stored in the `snapshot` column or in `share_receipts`. Don't add columns
+ * that describe a report in readable form (label, date range, merchant...).
  */
 
-import { pgTable, text, integer, boolean, timestamp, jsonb } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  text,
+  integer,
+  boolean,
+  timestamp,
+  primaryKey,
+  customType,
+} from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 // ---------------------------------------------------------------------------
 // share_links — encrypted expense snapshots for peer sharing (11D)
@@ -37,43 +48,54 @@ export const shareLinks = pgTable('share_links', {
    */
   iv: text('iv').notNull(),
 
-  /**
-   * Optional map of { expenseId: vercelBlobUrl } for receipt images.
-   * Stored as JSONB so it can be queried or iterated if needed for cleanup.
-   * Null when the user did not include receipts.
-   */
-  receiptUrls: jsonb('receipt_urls').$type<Record<string, string>>(),
-
   /** When this share expires. Server returns 404 after this time. */
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 
   /** When this row was created. */
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 
-  /** Human-readable label, e.g. "Q1 2025 for Jane CPA". Optional. */
-  label: text('label'),
-
   /** Number of times this share has been viewed (fetched via GET /api/shares/[id]). */
   viewCount: integer('view_count').notNull().default(0),
 
   /**
-   * HMAC-SHA256 hex token for revocation.
-   * The iOS device generates this at share-creation time, stores it in the
-   * Keychain, and sends it only when the user revokes the share. This ensures
-   * only the original sharer can revoke.
+   * SHA-256 hex digest of the revoke token. The server makes the token when the
+   * share is created and returns it once. The app sends it back to add receipt
+   * photos and to revoke, so only the original sharer can do either.
    */
   revokeTokenHash: text('revoke_token_hash').notNull(),
 
   /**
-   * True if the share has been explicitly revoked by the owner.
-   * Revoked shares return 404; the row is retained for audit purposes until
-   * the cleanup cron runs.
+   * Set on shares revoked before revoking deleted the row. Those return 404
+   * until the daily cleanup removes them.
    */
   revoked: boolean('revoked').notNull().default(false),
 });
 
 export type ShareLink = typeof shareLinks.$inferSelect;
 export type NewShareLink = typeof shareLinks.$inferInsert;
+
+// ---------------------------------------------------------------------------
+// share_receipts — encrypted receipt photos belonging to a share
+// ---------------------------------------------------------------------------
+
+export const shareReceipts = pgTable(
+  'share_receipts',
+  {
+    /** Deleting the share deletes its photos. */
+    shareId: text('share_id')
+      .notNull()
+      .references(() => shareLinks.id, { onDelete: 'cascade' }),
+
+    /** Random ID made by the app, referenced from the encrypted snapshot. */
+    id: text('id').notNull(),
+
+    /** AES-256-GCM ciphertext || 16-byte tag. */
+    data: bytea('data').notNull(),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({ pk: primaryKey({ columns: [table.shareId, table.id] }) })
+);
 
 // ---------------------------------------------------------------------------
 // user_snapshots — full encrypted snapshots for web dashboard (Wave 11A/11B)
