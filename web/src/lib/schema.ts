@@ -15,6 +15,7 @@ import {
   pgTable,
   text,
   integer,
+  bigint,
   boolean,
   timestamp,
   primaryKey,
@@ -96,6 +97,18 @@ export const shareReceipts = pgTable(
   },
   (table) => ({ pk: primaryKey({ columns: [table.shareId, table.id] }) })
 );
+
+// ---------------------------------------------------------------------------
+// share_usage — daily limits on creating shares (see src/lib/shareLimits.ts)
+// ---------------------------------------------------------------------------
+
+export const shareUsage = pgTable('share_usage', {
+  /** Keyed hash of the network address and date. Never a readable address. */
+  client: text('client').primaryKey(),
+  links: integer('links').notNull().default(0),
+  bytes: bigint('bytes', { mode: 'number' }).notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 // ---------------------------------------------------------------------------
 // user_snapshots — full encrypted snapshots for web dashboard (Wave 11A/11B)

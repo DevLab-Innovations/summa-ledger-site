@@ -2,7 +2,7 @@
  * POST /api/shares — Create a new accountant share link.
  *
  * Called by the iOS app when the user taps "Generate Share Link" on the Share
- * screen. No authentication is required; the iOS app is the trusted client.
+ * screen. No authentication is required, so daily limits apply (shareLimits.ts).
  *
  * Security notes:
  *   - The server never receives the encryption key — it is embedded in the
@@ -17,6 +17,7 @@ import { nanoid } from 'nanoid';
 import { db } from '@/src/lib/db';
 import { shareLinks } from '@/src/lib/schema';
 import { hashRevokeToken, computeExpiresAt } from '@/src/lib/crypto';
+import { checkShareLimits } from '@/src/lib/shareLimits';
 import { MAX_ENCRYPTED_LENGTH, validateCreateShareRequest } from '@/src/lib/shareRequests';
 import type { CreateShareResponse } from '@/src/types/share';
 
@@ -51,6 +52,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const revokeToken = nanoid(32);
 
   try {
+    const refusal = await checkShareLimits(request.headers, {
+      links: 1,
+      bytes: encryptedSnapshot.length,
+    });
+    if (refusal) return refusal;
+
     await db.insert(shareLinks).values({
       id: shareId,
       snapshot: encryptedSnapshot,
@@ -59,7 +66,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       revokeTokenHash: hashRevokeToken(revokeToken),
     });
   } catch (err) {
-    console.error('[POST /api/shares] Database insert failed:', err);
+    console.error('[POST /api/shares] Database error:', err);
     return NextResponse.json(
       { error: 'Failed to create share link. Please try again.' },
       { status: 500 }
