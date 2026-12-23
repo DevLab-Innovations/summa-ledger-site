@@ -10,10 +10,6 @@ out/
 # Node modules
 node_modules/
 
-# Drizzle generated output (regenerated via db:generate)
-drizzle/*.sql
-!drizzle/0001_create_share_links.sql
-
 # TypeScript cache
 *.tsbuildinfo
 
