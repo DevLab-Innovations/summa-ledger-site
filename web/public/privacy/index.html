@@ -72,8 +72,8 @@
   <p><strong>All financial data in Summa Ledger is encrypted at rest using iOS Data Protection.</strong> The protection level is <code>NSFileProtectionCompleteUntilFirstUserAuthentication</code> — iOS hardware encryption applied to all app files. Encryption keys are derived from your device passcode and the device's Secure Enclave.</p>
   <p>This protects: the SQLite database, receipt images, mileage history, income records, bill records, account balances, voice memos, speech transcripts, pay schedule data, and all attached documents.</p>
 
-  <h3>Subscription Status (iOS Keychain)</h3>
-  <p>Your Premium subscription status (tier and expiration date) is cached in the iOS Keychain — a secure, encrypted storage managed by iOS, inaccessible to other apps. Summa Ledger stores only the resulting tier status; your payment card details are handled entirely by Apple and never reach the app.</p>
+  <h3>Subscription Status</h3>
+  <p>Your subscription status (which plan, whether it's a trial, whether it renews, and its end date) comes from Apple and is cached in the app's private storage on your device, so your plan also works offline. iOS encrypts this storage, and other apps can't read it. Your payment card details are handled entirely by Apple and never reach the app.</p>
 
   <hr>
 
@@ -83,7 +83,7 @@
   <ul>
     <li><strong>SQLite Database:</strong> Encrypted expense, mileage, account, income, bill, pay schedule, and transcript data</li>
     <li><strong>File System:</strong> Encrypted receipt images, voice memo recordings (.m4a), and attached documents</li>
-    <li><strong>iOS Keychain:</strong> Premium subscription tier and expiration date (encrypted by iOS)</li>
+    <li><strong>Subscription status:</strong> plan and end date, in the app's private storage (encrypted by iOS)</li>
     <li><strong>AsyncStorage:</strong> On-device AI correction feedback — stored locally only, never synced</li>
     <li><strong>App Documents Directory:</strong> The optional on-device language model, if you download it — deletable in Settings → Intelligence</li>
   </ul>
