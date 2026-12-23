@@ -22,11 +22,11 @@ import { createHash, timingSafeEqual } from "crypto";
 /**
  * Compute the SHA-256 hex digest of a revoke token.
  *
- * The iOS app generates the raw token (a random 32-byte base64url string) at
- * share-creation time, stores it in the Keychain, and sends it here on
- * revocation. We store only the hash — never the raw token.
+ * POST /api/shares makes the raw token and returns it to the iOS app once. The
+ * app sends it back to add receipt photos and to revoke. We store only the
+ * hash, never the raw token.
  *
- * @param rawToken - The base64url-encoded random token from the iOS device.
+ * @param rawToken - The random token returned when the share was created.
  * @returns Hex-encoded SHA-256 digest.
  */
 export function hashRevokeToken(rawToken: string): string {
@@ -38,7 +38,7 @@ export function hashRevokeToken(rawToken: string): string {
  *
  * Timing-safe to prevent hash-length oracle attacks.
  *
- * @param rawToken - The token submitted by the client in DELETE /api/shares/[id].
+ * @param rawToken - The token from the Authorization header.
  * @param storedHash - The SHA-256 hex digest stored in the database.
  * @returns True if the token matches the stored hash.
  */

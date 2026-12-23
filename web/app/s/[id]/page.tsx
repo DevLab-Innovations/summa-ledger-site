@@ -3,8 +3,7 @@
  *
  * Architecture:
  *   - This file is a Next.js 14 Server Component (RSC). It runs on the server
- *     at request time to fetch share metadata (label, expiresAt) for <head>
- *     meta tags and to gate the page with a server-side expiry check.
+ *     at request time to check that the share exists and hasn't expired.
  *
  *   - The actual expense data is encrypted. Decryption happens ONLY in the
  *     browser via the Web Crypto API, using the AES key from the URL fragment
@@ -39,9 +38,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 
-  const title = share.label
-    ? `${share.label} — Summa Ledger`
-    : "Shared Expenses — Summa Ledger";
+  // The label is encrypted with the report, so the server can't put it here.
+  const title = "Shared Expenses — Summa Ledger";
 
   return {
     title,
@@ -100,13 +98,12 @@ export default async function SharePage({ params }: Props) {
     );
   }
 
-  // Pass the share ID and metadata to the client component.
+  // Pass the share ID and expiry to the client component.
   // The encrypted snapshot itself is fetched by the client via GET /api/shares/[id]
   // so we never hydrate the raw ciphertext into the HTML.
   return (
     <ShareViewer
       shareId={params.id}
-      label={share.label ?? null}
       expiresAt={share.expiresAt.toISOString()}
     />
   );
@@ -126,7 +123,6 @@ async function fetchShareMeta(id: string) {
     const rows = await db
       .select({
         id: shareLinks.id,
-        label: shareLinks.label,
         expiresAt: shareLinks.expiresAt,
         revoked: shareLinks.revoked,
       })

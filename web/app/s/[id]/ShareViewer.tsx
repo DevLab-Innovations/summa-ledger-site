@@ -9,7 +9,7 @@
  *   3. Decrypt using the Web Crypto API (never sends the key to the server).
  *   4. Render the expense table, category totals, and Recharts charts.
  *   5. Provide CSV download and PDF export (jsPDF + jsPDF-autotable).
- *   6. Show receipt thumbnails with a simple lightbox on click.
+ *   6. Fetch and decrypt a receipt photo when it is opened, in a lightbox.
  *   7. Display an expiry countdown.
  */
 
@@ -30,7 +30,13 @@ import type {
   ShareSnapshot,
   GetShareResponse,
   ShareExpense,
+  ShareReceipt,
 } from "@/src/types/share";
+import {
+  decryptReceipt,
+  decryptSnapshot,
+  importShareKey,
+} from "@/src/lib/shareDecryption";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -41,11 +47,13 @@ type ViewerState =
   | { status: "no_key" }
   | { status: "decrypting" }
   | { status: "error"; message: string }
-  | { status: "success"; data: ShareSnapshot };
+  | { status: "success"; data: ShareSnapshot; key: CryptoKey };
+
+/** The receipt in the lightbox. `url` is an object URL for the decrypted photo. */
+type OpenReceipt = { id: string; url: string | null; failed: boolean };
 
 type Props = {
   shareId: string;
-  label: string | null;
   expiresAt: string;
 };
 
@@ -72,9 +80,9 @@ const CHART_COLORS = [
 // Component
 // ---------------------------------------------------------------------------
 
-export default function ShareViewer({ shareId, label, expiresAt }: Props) {
+export default function ShareViewer({ shareId, expiresAt }: Props) {
   const [state, setState] = useState<ViewerState>({ status: "loading" });
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [openReceipt, setOpenReceipt] = useState<OpenReceipt | null>(null);
   const [sortField, setSortField] = useState<keyof ShareExpense>("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
@@ -118,42 +126,16 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
 
         const shareData = (await res.json()) as GetShareResponse;
 
-        // 3. Import the AES-GCM key from the URL fragment.
-        // Cast .buffer to ArrayBuffer — TypeScript 5 requires concrete
-        // ArrayBuffer (not ArrayBufferLike) for SubtleCrypto methods.
-        const keyBytes = base64ToBytes(keyB64);
-        const cryptoKey = await window.crypto.subtle.importKey(
-          "raw",
-          keyBytes.buffer as ArrayBuffer,
-          { name: "AES-GCM", length: 256 },
-          false, // not extractable
-          ["decrypt"]
+        // 3. Decrypt with the key from the URL fragment.
+        const key = await importShareKey(keyB64);
+        const snapshot = await decryptSnapshot(
+          key,
+          shareData.encryptedSnapshot,
+          shareData.iv
         );
-
-        // 4. Decrypt the snapshot.
-        const ivBytes = base64ToBytes(shareData.iv);
-        const ciphertextBytes = base64ToBytes(shareData.encryptedSnapshot);
-
-        const plaintextBuffer = await window.crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: ivBytes.buffer as ArrayBuffer },
-          cryptoKey,
-          ciphertextBytes.buffer as ArrayBuffer
-        );
-
-        const plaintext = new TextDecoder().decode(plaintextBuffer);
-        const snapshot = JSON.parse(plaintext) as ShareSnapshot;
-
-        // 5. Merge receipt URLs from the API response into expenses.
-        if (shareData.receiptUrls) {
-          const urlMap = shareData.receiptUrls;
-          snapshot.expenses = snapshot.expenses.map((exp) => ({
-            ...exp,
-            receiptUrl: urlMap[String(exp.id)] ?? exp.receiptUrl,
-          }));
-        }
 
         if (!cancelled) {
-          setState({ status: "success", data: snapshot });
+          setState({ status: "success", data: snapshot, key });
         }
       } catch (err) {
         if (!cancelled) {
@@ -174,6 +156,64 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
   }, [shareId]);
 
   // ---------------------------------------------------------------------------
+  // Receipt photos
+  // ---------------------------------------------------------------------------
+
+  const handleOpenReceipt = useCallback(
+    async (receipt: ShareReceipt) => {
+      if (state.status !== "success") return;
+      setOpenReceipt({ id: receipt.id, url: null, failed: false });
+
+      let result: OpenReceipt;
+      try {
+        const res = await fetch(
+          `/api/shares/${shareId}/receipts/${receipt.id}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) throw new Error(`Receipt request failed (${res.status})`);
+        const image = await decryptReceipt(
+          state.key,
+          receipt,
+          await res.arrayBuffer()
+        );
+        result = {
+          id: receipt.id,
+          url: URL.createObjectURL(image),
+          failed: false,
+        };
+      } catch (err) {
+        console.error("[ShareViewer] Receipt error:", err);
+        result = { id: receipt.id, url: null, failed: true };
+      }
+
+      // Ignore the photo if the lightbox was closed or moved on meanwhile.
+      setOpenReceipt((current) =>
+        current?.id === receipt.id && !current.url ? result : current
+      );
+    },
+    [shareId, state]
+  );
+
+  const closeReceipt = useCallback(() => setOpenReceipt(null), []);
+
+  // Free the decrypted photo when the lightbox closes or shows another one.
+  const openReceiptUrl = openReceipt?.url;
+  useEffect(() => {
+    if (!openReceiptUrl) return;
+    return () => URL.revokeObjectURL(openReceiptUrl);
+  }, [openReceiptUrl]);
+
+  const isReceiptOpen = openReceipt !== null;
+  useEffect(() => {
+    if (!isReceiptOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeReceipt();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isReceiptOpen, closeReceipt]);
+
+  // ---------------------------------------------------------------------------
   // Export handlers
   // ---------------------------------------------------------------------------
 
@@ -188,7 +228,6 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
       "Amount",
       "Description",
       "Payment Method",
-      "Tax Deductible",
       "Project/Client",
     ];
 
@@ -199,7 +238,6 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
       e.amount.toFixed(2),
       e.description ?? "",
       e.paymentMethod ?? "",
-      e.isDeductible ? "Yes" : "No",
       e.projectClient ?? "",
     ]);
 
@@ -251,7 +289,6 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
     doc.setTextColor(0);
     doc.text(
       `Total Expenses: ${formatCurrency(data.totals.totalExpenses, data.currency)}   ` +
-        `Tax Deductible: ${formatCurrency(data.totals.totalDeductible, data.currency)}   ` +
         `Mileage Deduction: ${formatCurrency(data.totals.totalMileage, data.currency)}`,
       14,
       summaryY
@@ -283,13 +320,12 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
 
     autoTable(doc, {
       startY: afterCategoryY + 4,
-      head: [["Date", "Merchant", "Category", "Amount", "Deductible", "Notes"]],
+      head: [["Date", "Merchant", "Category", "Amount", "Notes"]],
       body: data.expenses.map((e) => [
         e.date,
         e.merchant ?? "",
         e.category,
         formatCurrency(e.amount, data.currency),
-        e.isDeductible ? "Yes" : "No",
         e.description ?? "",
       ]),
       theme: "striped",
@@ -410,25 +446,38 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
 
   return (
     <>
-      {/* Lightbox */}
-      {lightboxUrl && (
+      {/* Receipt lightbox */}
+      {openReceipt && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setLightboxUrl(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Receipt photo"
+          onClick={closeReceipt}
         >
           <div
             className="relative max-w-3xl max-h-[90vh] overflow-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={lightboxUrl}
-              alt="Receipt"
-              className="max-w-full max-h-[85vh] object-contain rounded-xl shadow-2xl"
-            />
+            {openReceipt.url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={openReceipt.url}
+                alt="Receipt"
+                className="max-w-full max-h-[85vh] object-contain rounded-xl shadow-2xl"
+              />
+            ) : (
+              <p className="px-12 py-8 text-white text-sm" role="status">
+                {openReceipt.failed
+                  ? "Could not load this receipt photo. Close it and try again."
+                  : "Decrypting receipt…"}
+              </p>
+            )}
             <button
-              className="absolute top-2 right-2 bg-white/20 hover:bg-white/30 text-white rounded-full w-8 h-8 flex items-center justify-center text-sm transition-colors"
-              onClick={() => setLightboxUrl(null)}
+              autoFocus
+              className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white rounded-full w-8 h-8 flex items-center justify-center text-sm transition-colors"
+              aria-label="Close receipt"
+              onClick={closeReceipt}
             >
               ✕
             </button>
@@ -449,7 +498,7 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
                 </span>
                 <span className="text-gray-300">—</span>
                 <span className="text-gray-700 font-medium text-lg">
-                  {label ?? "Shared Expenses"}
+                  {data.label || "Shared Expenses"}
                 </span>
               </div>
               <p className="text-xs text-gray-400 mt-0.5">
@@ -518,17 +567,11 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
           {/* -------------------------------------------------------------- */}
           {/* Summary cards                                                    */}
           {/* -------------------------------------------------------------- */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
             <SummaryCard
               label="Total Expenses"
               value={formatCurrency(data.totals.totalExpenses, data.currency)}
               sub={`${data.totals.expenseCount} entries`}
-            />
-            <SummaryCard
-              label="Tax Deductible"
-              value={formatCurrency(data.totals.totalDeductible, data.currency)}
-              sub="marked deductible"
-              highlight
             />
             <SummaryCard
               label="Mileage Deduction"
@@ -604,7 +647,11 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
                   <YAxis
                     tick={{ fontSize: 11 }}
                     tickFormatter={(v: number) =>
-                      `${data.currency === "USD" ? "$" : ""}${(v / 1000).toFixed(0)}k`
+                      new Intl.NumberFormat("en-US", {
+                        style: "currency",
+                        currency: data.currency,
+                        notation: "compact",
+                      }).format(v)
                     }
                   />
                   <Tooltip
@@ -735,7 +782,6 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
                       </th>
                     ))}
                     <th className="px-4 py-3 text-left">Notes</th>
-                    <th className="px-4 py-3 text-center">Deductible</th>
                     <th className="px-4 py-3 text-center">Receipt</th>
                   </tr>
                 </thead>
@@ -765,29 +811,21 @@ export default function ShareViewer({ shareId, label, expiresAt }: Props) {
                         {exp.description ?? ""}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        {exp.isDeductible ? (
-                          <span className="inline-block w-5 h-5 rounded-full bg-green-100 text-green-700 text-xs flex items-center justify-center">
-                            ✓
+                        {exp.receipts.length > 0 ? (
+                          <span className="inline-flex gap-2">
+                            {exp.receipts.map((receipt, i) => (
+                              <button
+                                key={receipt.id}
+                                className="text-xs font-medium text-primary-500 hover:underline whitespace-nowrap"
+                                aria-label={`View receipt ${i + 1} for ${exp.merchant ?? exp.category}`}
+                                onClick={() => void handleOpenReceipt(receipt)}
+                              >
+                                {exp.receipts.length > 1
+                                  ? `View ${i + 1}`
+                                  : "View"}
+                              </button>
+                            ))}
                           </span>
-                        ) : (
-                          <span className="text-gray-300">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {exp.receiptUrl ? (
-                          <button
-                            className="inline-block"
-                            onClick={() => setLightboxUrl(exp.receiptUrl!)}
-                            title="View receipt"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={exp.receiptUrl}
-                              alt="Receipt thumbnail"
-                              className="w-10 h-10 object-cover rounded-lg border border-gray-200 hover:border-primary-400 transition-colors cursor-zoom-in"
-                              loading="lazy"
-                            />
-                          </button>
                         ) : (
                           <span className="text-gray-200">—</span>
                         )}
@@ -880,31 +918,17 @@ function SummaryCard({
   label,
   value,
   sub,
-  highlight = false,
 }: {
   label: string;
   value: string;
   sub: string;
-  highlight?: boolean;
 }) {
   return (
-    <div
-      className={`rounded-2xl border p-4 ${
-        highlight
-          ? "bg-primary-50 border-primary-200"
-          : "bg-white border-gray-200"
-      }`}
-    >
+    <div className="rounded-2xl border p-4 bg-white border-gray-200">
       <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">
         {label}
       </p>
-      <p
-        className={`text-2xl font-bold tabular-nums ${
-          highlight ? "text-primary-600" : "text-gray-900"
-        }`}
-      >
-        {value}
-      </p>
+      <p className="text-2xl font-bold tabular-nums text-gray-900">{value}</p>
       <p className="text-xs text-gray-400 mt-0.5">{sub}</p>
     </div>
   );
@@ -937,26 +961,6 @@ function formatDate(isoDate: string): string {
   } catch {
     return isoDate;
   }
-}
-
-/**
- * Decode a base64 or base64url string to a Uint8Array.
- * Handles both standard (+/) and URL-safe (-_) alphabets.
- */
-function base64ToBytes(b64: string): Uint8Array {
-  // Convert base64url to standard base64 if needed.
-  const standardB64 = b64.replace(/-/g, "+").replace(/_/g, "/");
-  // Add padding if missing.
-  const padded = standardB64.padEnd(
-    standardB64.length + ((4 - (standardB64.length % 4)) % 4),
-    "="
-  );
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
 }
 
 function downloadBlob(blob: Blob, filename: string): void {

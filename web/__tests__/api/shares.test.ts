@@ -1,10 +1,6 @@
 /**
- * Unit tests for Wave 11D API route logic.
- *
- * We test the pure utility functions (crypto helpers, validation) that do not
- * require a live database connection. The API route handlers themselves are
- * integration-tested manually (see test plan in PR description) because
- * Next.js App Router routes require the full Next.js runtime to execute.
+ * Unit tests for the share link crypto helpers. The route handlers are tested
+ * in routes.test.ts.
  *
  * Coverage target: 90%+ of src/lib/crypto.ts
  */
@@ -134,46 +130,5 @@ describe("SHARE_ID constants", () => {
 
   it("SHARE_ID_LENGTH is 12", () => {
     expect(SHARE_ID_LENGTH).toBe(12);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Schema type guards (sanity checks for TypeScript inference)
-// ---------------------------------------------------------------------------
-
-import type { ShareSnapshot, CreateShareRequest } from "../../src/types/share";
-
-describe("ShareSnapshot type shape", () => {
-  it("can construct a minimal valid ShareSnapshot object", () => {
-    const snapshot: ShareSnapshot = {
-      version: 1,
-      generatedAt: "2026-01-01T00:00:00Z",
-      dateRange: { from: "2025-01-01", to: "2025-12-31" },
-      currency: "USD",
-      expenses: [],
-      mileage: [],
-      categoryTotals: [],
-      totals: {
-        totalExpenses: 0,
-        totalMileage: 0,
-        totalDeductible: 0,
-        expenseCount: 0,
-        mileageCount: 0,
-      },
-    };
-    expect(snapshot.version).toBe(1);
-    expect(snapshot.expenses).toHaveLength(0);
-  });
-});
-
-describe("CreateShareRequest type shape", () => {
-  it("can construct a minimal valid CreateShareRequest", () => {
-    const req: CreateShareRequest = {
-      encryptedSnapshot: "dGVzdA==",
-      iv: "dGVzdA==",
-      expiresIn: "7d",
-    };
-    expect(req.expiresIn).toBe("7d");
-    expect(req.receiptUrls).toBeUndefined();
   });
 });
