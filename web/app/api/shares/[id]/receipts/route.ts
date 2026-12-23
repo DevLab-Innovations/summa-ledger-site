@@ -14,6 +14,7 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import { db } from '@/src/lib/db';
 import { shareLinks, shareReceipts } from '@/src/lib/schema';
 import { verifyRevokeToken } from '@/src/lib/crypto';
+import { checkShareLimits } from '@/src/lib/shareLimits';
 import {
   MAX_ENCRYPTED_LENGTH,
   MAX_RECEIPTS_PER_SHARE,
@@ -98,6 +99,12 @@ export async function POST(request: NextRequest, { params }: RouteContext): Prom
         { status: 413 }
       );
     }
+
+    const refusal = await checkShareLimits(request.headers, {
+      links: 0,
+      bytes: image.byteLength,
+    });
+    if (refusal) return refusal;
 
     // A repeat of the same ID is a retry after a lost response, not a new photo.
     await db

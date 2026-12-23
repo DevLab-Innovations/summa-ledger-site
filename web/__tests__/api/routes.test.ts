@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { NextRequest } from "next/server";
 import * as schema from "../../src/lib/schema";
 import { MAX_ENCRYPTED_LENGTH } from "../../src/lib/shareRequests";
+import { MAX_BYTES_PER_DAY, MAX_LINKS_PER_DAY, networkOf } from "../../src/lib/shareLimits";
 
 const pg = new PGlite();
 
@@ -36,11 +37,13 @@ import { GET as deleteExpired } from "../../app/api/cron/delete-expired-shares/r
 const RECEIPT_ID = "abcDEF_-12345678";
 const PHOTO = Buffer.from([0xff, 0x00, 0xfb, 0xef, 0xbe, 0x80, 0x0a]);
 
+let ip = "203.0.113.7";
+
 function request(method: string, body?: unknown, token?: string): NextRequest {
   return new NextRequest("https://summaledgerapp.com/api/shares", {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: { "x-real-ip": ip, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
 }
 
@@ -76,7 +79,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   jest.spyOn(console, "error").mockImplementation(() => {});
-  await pg.exec("delete from share_links");
+  await pg.exec("delete from share_links; delete from share_usage");
+  ip = "203.0.113.7";
 });
 
 afterAll(() => pg.close());
@@ -202,4 +206,72 @@ it("closes expired shares at once and the daily cleanup deletes them", async () 
   expect(await count("share_receipts")).toBe(0);
   expect(await count("share_links")).toBe(1);
   expect((await open(active.shareId)).status).toBe(200);
+});
+
+describe("limits on creating shares", () => {
+  const body = { encryptedSnapshot: "c25hcA", iv: "aXY", expiresIn: "7d" };
+  const createStatus = async () => (await createShare(request("POST", body))).status;
+
+  it("stops one network after the daily number of links, and no other", async () => {
+    const { shareId, revokeToken } = await create();
+    await pg.query("update share_usage set links = $1", [MAX_LINKS_PER_DAY - 1]);
+    expect(await createStatus()).toBe(201);
+    expect(await createStatus()).toBe(429);
+    expect(await count("share_links")).toBe(2);
+
+    // Links that exist still open and can be revoked.
+    expect((await open(shareId)).status).toBe(200);
+    const revoked = await revokeShare(request("DELETE", undefined, revokeToken), {
+      params: { id: shareId },
+    });
+    expect(revoked.status).toBe(204);
+
+    ip = "203.0.113.8";
+    expect(await createStatus()).toBe(201);
+  });
+
+  it("counts parallel requests", async () => {
+    await create();
+    await pg.query("update share_usage set links = $1", [MAX_LINKS_PER_DAY - 2]);
+    const statuses = await Promise.all(Array.from({ length: 5 }, createStatus));
+    expect(statuses.filter((status) => status === 201)).toHaveLength(2);
+  });
+
+  it("limits uploaded data per day, including receipt photos", async () => {
+    const { shareId, revokeToken } = await create();
+    await pg.query("update share_usage set bytes = $1", [MAX_BYTES_PER_DAY - PHOTO.length]);
+    expect((await upload(shareId, revokeToken)).status).toBe(201);
+    expect((await upload(shareId, revokeToken, "another-photo")).status).toBe(429);
+    expect(await count("share_receipts")).toBe(1);
+  });
+
+  it("refuses new shares when the database is almost full", async () => {
+    process.env.MAX_DATABASE_MB = "1";
+    try {
+      expect(await createStatus()).toBe(507);
+    } finally {
+      delete process.env.MAX_DATABASE_MB;
+    }
+    expect(await createStatus()).toBe(201);
+  });
+
+  it("stores no network address, and the daily cleanup clears old counts", async () => {
+    await create();
+    const { rows } = await pg.query<{ client: string }>("select * from share_usage");
+    expect(rows[0].client).toMatch(/^[0-9a-f]{64}$/);
+
+    await deleteExpired();
+    expect(await count("share_usage")).toBe(1);
+    await pg.exec("update share_usage set created_at = now() - interval '25 hours'");
+    await deleteExpired();
+    expect(await count("share_usage")).toBe(0);
+  });
+
+  it("treats an IPv6 /64 as one network", () => {
+    expect(networkOf("2001:db8:0:1::5")).toBe("2001:db8:0:1");
+    expect(networkOf("2001:0db8:0000:0001:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:0:1");
+    expect(networkOf("2001:db8::1")).toBe("2001:db8:0:0");
+    expect(networkOf("::1")).toBe("0:0:0:0");
+    expect(networkOf("203.0.113.7")).toBe("203.0.113.7");
+  });
 });
