@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Summa Ledger',
-  description: 'Local-first expense tracking with secure peer sharing.',
+  description: 'Local-first expense tracking with encrypted accountant share links.',
   metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL ?? 'https://summaledgerapp.com'),
 };
 
