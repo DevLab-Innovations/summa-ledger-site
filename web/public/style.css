@@ -175,13 +175,25 @@ a:hover { text-decoration: underline; }
 }
 .feature-card:hover { box-shadow: var(--shadow); transform: translateY(-2px); }
 .feature-icon {
-  width: 48px; height: 48px;
-  border-radius: 12px;
+  width: 56px; height: 56px;
+  border-radius: 16px;
   background: var(--green-light);
   display: flex; align-items: center; justify-content: center;
-  margin-bottom: 16px;
-  font-size: 1.4rem;
+  margin: 0 auto 18px;
 }
+/* Two-tone line icons: violet outline, lavender fill */
+.feature-icon svg {
+  width: 30px; height: 30px;
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.feature-icon .t { fill: #DDD6FE; }                  /* tinted shape */
+.feature-icon .s { fill: var(--green); stroke: none; } /* solid detail */
+.feature-icon .w { fill: var(--bg); }                /* white badge */
+.feature-icon .r { stroke: #DDD6FE; }                /* ring track */
 .feature-card h3 { font-size: 1.05rem; font-weight: 600; margin-bottom: 8px; }
 .feature-card p { color: var(--text-muted); font-size: .9rem; line-height: 1.5; }
 
